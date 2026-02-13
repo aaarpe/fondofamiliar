@@ -3,21 +3,61 @@ import React, { useState } from 'react';
 import { FundData } from '../types';
 import { optimizeDescription } from '../services/geminiService';
 
+import { Session } from '@supabase/supabase-js';
+import { supabase } from '../supabaseClient';
+
 interface CreateFundPageProps {
   fundData: FundData;
   onUpdateFund: (newData: Partial<FundData>) => void;
   onCancel: () => void;
   onLaunch: () => void;
+  session: Session | null;
 }
 
-const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund, onCancel, onLaunch }) => {
+const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund, onCancel, onLaunch, session }) => {
   const [isOptimizing, setIsOptimizing] = useState(false);
+  const [isLaunching, setIsLaunching] = useState(false);
 
   const handleGeminiOptimize = async () => {
     setIsOptimizing(true);
     const optimized = await optimizeDescription(fundData.description);
     onUpdateFund({ description: optimized });
     setIsOptimizing(false);
+  };
+
+  const handleLaunch = async () => {
+    if (!session?.user) {
+      alert('Debes iniciar sesión para crear un fondo.');
+      return;
+    }
+
+    setIsLaunching(true);
+
+    try {
+      const { error } = await supabase.from('funds').insert([
+        {
+          creator_id: session.user.id,
+          title: fundData.title,
+          category: fundData.category || 'General',
+          goal: fundData.goal,
+          deadline: fundData.deadline,
+          description: fundData.description,
+          image_url: fundData.image,
+          location: fundData.location,
+          dress_code: fundData.dressCode
+        }
+      ]);
+
+      if (error) throw error;
+
+      alert('¡Fondo creado con éxito!');
+      onLaunch();
+    } catch (error: any) {
+      console.error('Error creating fund:', error);
+      alert('Error al crear el fondo: ' + error.message);
+    } finally {
+      setIsLaunching(false);
+    }
   };
 
   const progressPercent = Math.round((fundData.raised / fundData.goal) * 100);
@@ -63,8 +103,21 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
               <h1 className="text-2xl font-bold">Crear Nuevo Fondo</h1>
             </div>
             <div className="flex items-center gap-3">
-              <button onClick={onCancel} className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition-all">Cancelar</button>
-              <button onClick={onLaunch} className="px-6 py-2 bg-primary text-white font-semibold rounded-lg shadow-lg shadow-primary/25 hover:bg-primary/90 transition-all">Lanzar Fondo</button>
+              <button onClick={onCancel} className="px-4 py-2 text-slate-600 font-medium hover:bg-slate-100 rounded-lg transition-all" disabled={isLaunching}>Cancelar</button>
+              <button
+                onClick={handleLaunch}
+                disabled={isLaunching}
+                className="px-6 py-2 bg-primary text-white font-semibold rounded-lg shadow-lg shadow-primary/25 hover:bg-primary/90 transition-all disabled:opacity-50 flex items-center gap-2"
+              >
+                {isLaunching ? (
+                  <>
+                    <span className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin"></span>
+                    Lanzando...
+                  </>
+                ) : (
+                  'Lanzar Fondo'
+                )}
+              </button>
             </div>
           </div>
         </header>
@@ -75,27 +128,27 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
               <SectionTitle num="1" title="Detalles del Fondo" />
               <div className="space-y-6">
                 <InputGroup label="Título del Evento">
-                  <input 
-                    className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary" 
-                    value={fundData.title} 
+                  <input
+                    className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary"
+                    value={fundData.title}
                     onChange={(e) => onUpdateFund({ title: e.target.value })}
                   />
                 </InputGroup>
-                
+
                 <div className="grid grid-cols-2 gap-6">
                   <InputGroup label="Meta ($)">
-                    <input 
+                    <input
                       type="number"
-                      className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary" 
-                      value={fundData.goal} 
+                      className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary"
+                      value={fundData.goal}
                       onChange={(e) => onUpdateFund({ goal: parseInt(e.target.value) || 0 })}
                     />
                   </InputGroup>
                   <InputGroup label="Fecha Límite">
-                    <input 
+                    <input
                       type="date"
-                      className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary" 
-                      value={fundData.deadline} 
+                      className="form-input w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary"
+                      value={fundData.deadline}
                       onChange={(e) => onUpdateFund({ deadline: e.target.value })}
                     />
                   </InputGroup>
@@ -104,7 +157,7 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
                 <div className="relative">
                   <div className="flex justify-between items-center mb-2">
                     <label className="text-sm font-bold text-slate-700">Descripción</label>
-                    <button 
+                    <button
                       onClick={handleGeminiOptimize}
                       disabled={isOptimizing}
                       className="flex items-center gap-1.5 text-xs font-bold text-primary hover:bg-primary/10 px-3 py-1.5 rounded-full transition-all disabled:opacity-50"
@@ -113,8 +166,8 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
                       {isOptimizing ? 'Optimizando...' : 'Optimizar con AI'}
                     </button>
                   </div>
-                  <textarea 
-                    className="form-textarea w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary h-32" 
+                  <textarea
+                    className="form-textarea w-full px-4 py-3 rounded-xl border-slate-200 focus:ring-primary h-32"
                     value={fundData.description}
                     onChange={(e) => onUpdateFund({ description: e.target.value })}
                   />
@@ -143,7 +196,7 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
                   EN TIEMPO REAL
                 </span>
               </div>
-              
+
               <div className="bg-white rounded-2xl overflow-hidden shadow-2xl border border-slate-200">
                 <div className="h-48 bg-slate-100 relative">
                   <img className="w-full h-full object-cover" src={fundData.image} alt="Preview" />
@@ -158,7 +211,7 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
                   </div>
                   <h4 className="text-xl font-bold mb-2">{fundData.title}</h4>
                   <p className="text-sm text-slate-500 line-clamp-2 mb-6 leading-relaxed">{fundData.description}</p>
-                  
+
                   <div className="space-y-4">
                     <div className="flex justify-between text-sm font-bold">
                       <span className="text-primary">${fundData.raised.toLocaleString()} Raised</span>
@@ -168,7 +221,7 @@ const CreateFundPage: React.FC<CreateFundPageProps> = ({ fundData, onUpdateFund,
                       <div className="h-full bg-primary rounded-full transition-all duration-500" style={{ width: `${progressPercent}%` }}></div>
                     </div>
                   </div>
-                  
+
                   <button className="w-full mt-6 py-3 bg-primary text-white font-bold rounded-xl shadow-lg shadow-primary/20">Contribuir</button>
                 </div>
               </div>

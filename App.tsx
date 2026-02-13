@@ -83,6 +83,7 @@ const App: React.FC = () => {
           onUpdateFund={handleUpdateFund}
           onCancel={() => navigateTo(AppView.LANDING)}
           onLaunch={() => navigateTo(AppView.DETAIL)}
+          session={session}
         />
       )}
 
